@@ -26,6 +26,7 @@ app.use(express.json({ limit: '5mb' }));
 
 const client = new MongoClient(MONGODB_URI);
 let questionsCol;
+let puzzlesCol;
 
 function requireCreatorAuth(req, res, next) {
   const header = req.headers.authorization || '';
@@ -141,11 +142,54 @@ app.delete('/api/questions/:id', async (req, res) => {
   }
 });
 
+app.get('/api/puzzles', async (_req, res) => {
+  try {
+    const items = await puzzlesCol
+      .find({}, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .toArray();
+    return res.json({ puzzles: items });
+  } catch (err) {
+    console.error('GET /api/puzzles failed:', err);
+    return res.status(500).json({ error: 'Failed to fetch puzzles' });
+  }
+});
+
+app.post('/api/puzzles', async (req, res) => {
+  try {
+    const puzzle = req.body?.puzzle;
+    if (!puzzle || !puzzle.id || !puzzle.imageUri) {
+      return res.status(400).json({ error: 'Invalid puzzle payload' });
+    }
+    const doc = {
+      ...puzzle,
+      updatedAt: Date.now(),
+    };
+    await puzzlesCol.updateOne({ id: puzzle.id }, { $set: doc }, { upsert: true });
+    return res.json({ puzzle: doc });
+  } catch (err) {
+    console.error('POST /api/puzzles failed:', err);
+    return res.status(500).json({ error: 'Failed to save puzzle' });
+  }
+});
+
+app.delete('/api/puzzles/:id', async (req, res) => {
+  try {
+    await puzzlesCol.deleteOne({ id: req.params.id });
+    return res.json({ deletedId: req.params.id });
+  } catch (err) {
+    console.error('DELETE /api/puzzles failed:', err);
+    return res.status(500).json({ error: 'Failed to delete puzzle' });
+  }
+});
+
 async function start() {
   await client.connect();
   const db = client.db(MONGODB_DB);
   questionsCol = db.collection('questions');
+  puzzlesCol = db.collection('puzzles');
   await questionsCol.createIndex({ id: 1 }, { unique: true });
+  await puzzlesCol.createIndex({ id: 1 }, { unique: true });
 
   app.listen(PORT, () => {
     console.log(`SAVE ABA HAYFORD API listening on port ${PORT}`);
